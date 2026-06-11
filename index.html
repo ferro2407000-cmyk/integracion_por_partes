@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Integración por Partes</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mathjs/12.4.3/math.min.js"></script>
+</head>
+<body>
+
+<h1>Integración por Partes</h1>
+<p>∫ u dv = uv − ∫ v du · Método ILATE</p>
+
+<label for="uInput">u =</label>
+<input id="uInput" placeholder="ej: x^2">
+<br><br>
+<label for="dvInput">dv =</label>
+<input id="dvInput" placeholder="ej: sin(x)">
+<span> dx</span>
+<br><br>
+<button onclick="ejecutar()">Resolver</button>
+<button onclick="limpiar()">Limpiar</button>
+
+<hr>
+
+<div id="salida">
+  Ejemplos:
+  <a href="#" onclick="cargar('x','sin(x)');return false">x·sin(x)</a>
+  |
+  <a href="#" onclick="cargar('x^2','exp(x)');return false">x²·eˣ</a>
+  |
+  <a href="#" onclick="cargar('log(x)','1');return false">ln(x)</a>
+  |
+  <a href="#" onclick="cargar('x','cos(x)');return false">x·cos(x)</a>
+</div>
+
+<h2>Historial</h2>
+<div id="historial">— sin cálculos aún —</div>
+
+<footer>
+  <p><strong>Ferro Guerrero Alan Josué</strong></p>
+</footer>
+
+<script>
+'use strict';
+
+const _log = [];
+const _hst = () => document.getElementById('historial');
+
+function _renderLog() {
+  if (!_log.length) { _hst().innerHTML = '— sin cálculos aún —'; return; }
+  _hst().innerHTML = _log.slice(0, 10).map(r =>
+    `<div>${r[0]} → ${r[1]}</div>`
+  ).join('');
+}
+
+function cargar(u, dv) {
+  document.getElementById('uInput').value = u;
+  document.getElementById('dvInput').value = dv;
+}
+
+// ── Normalizar entrada ──────────────────────────────────────────────
+function _norm(s) {
+  s = s.trim();
+  s = s.replace(/\bsen\s*\(/gi, 'sin(');
+  s = s.replace(/\bln\s*\(/g,   'log(');
+  s = s.replace(/\btg\s*\(/gi,  'tan(');
+  s = s.replace(/\barctan\s*\(/gi, 'atan(');
+  s = s.replace(/\barcsen\s*\(/gi, 'asin(');
+  s = s.replace(/\barcsin\s*\(/gi, 'asin(');
+  s = s.replace(/\barccos\s*\(/gi, 'acos(');
+  s = s.replace(/\be\^\(([^)]+)\)/g, (_, e) => 'exp(' + e.replace(/(\d)(x)/gi,'$1*$2') + ')');
+  s = s.replace(/\be\^(-?[\d]*\.?[\d]*x?)/g, (_, e) => { if (!e || e === '') return 'exp(x)'; return 'exp(' + e.replace(/(\d)(x)/gi,'$1*$2') + ')'; });
+  s = s.replace(/\s+/g, '');
+  s = s.replace(/(\d)(x)/gi, '$1*$2');
+  s = s.replace(/(\d)\(/g, '$1*(');
+  return s;
+}
+
+// ── Display legible ─────────────────────────────────────────────────
+function _fmt(s) {
+  return String(s)
+    .replace(/\bsin\b/g,  'sen')
+    .replace(/\batan\b/g, 'arctan')
+    .replace(/\basin\b/g, 'arcsen')
+    .replace(/\bacos\b/g, 'arccos')
+    .replace(/\bexp\(/g,  'e^(')
+    .replace(/\blog\(/g,  'ln(')
+    .replace(/\*/g, '·')
+    .replace(/\s+/g, '');
+}
+
+// ── Fracciones ──────────────────────────────────────────────────────
+function _toFrac(n) {
+  if (!isFinite(n)) return null;
+  if (Math.abs(n - Math.round(n)) < 1e-9) return { n: Math.round(n), d: 1 };
+  for (let d = 2; d <= 48; d++) { const p = Math.round(n * d); if (Math.abs(p / d - n) < 1e-9) return { n: p, d }; }
+  return null;
+}
+function _fStr(n) { const f = _toFrac(n); if (!f) return n.toFixed(4); return f.d === 1 ? String(f.n) : f.n + '/' + f.d; }
+function _fCoef(n, fn) {
+  const f = _toFrac(n); if (!f) return n.toFixed(4) + '·' + fn;
+  const { n: num, d } = f; if (num === 0) return '0';
+  const sg = num < 0 ? '−' : '', an = Math.abs(num);
+  const fr = d === 1 ? (an === 1 ? '' : String(an)) : an + '/' + d;
+  return fr === '' ? sg + fn : sg + fr + '·' + fn;
+}
+
+// ── Derivar ─────────────────────────────────────────────────────────
+function _derivar(expr) {
+  try { return math.simplify(math.derivative(math.parse(_norm(expr)), 'x')).toString(); } catch { return null; }
+}
+
+// ── Motor de integración ────────────────────────────────────────────
+const _SHAPES = [
+  { id:'sin_ax', test:(x,a)=>Math.sin(a*x), intFn:(a)=>`-(1/${a})*cos(${a}*x)`,        dispFn:(k,a)=>_fCoef(-k/a, a===1?'cos(x)':`cos(${a}x)`) },
+  { id:'cos_ax', test:(x,a)=>Math.cos(a*x), intFn:(a)=>`(1/${a})*sin(${a}*x)`,         dispFn:(k,a)=>_fCoef(k/a,  a===1?'sin(x)':`sin(${a}x)`) },
+  { id:'tan_ax', test:(x,a)=>Math.tan(a*x), intFn:(a)=>`-(1/${a})*log(cos(${a}*x))`,   dispFn:(k,a)=>_fCoef(-k/a, a===1?'ln|cos(x)|':`ln|cos(${a}x)|`) },
+  { id:'exp_ax', test:(x,a)=>Math.exp(a*x), intFn:(a)=>`(1/${a})*exp(${a}*x)`,         dispFn:(k,a)=>_fCoef(k/a,  a===1?'e^x':`e^(${a}x)`) },
+  { id:'xn',     test:(x,a)=>Math.pow(x,a), intFn:(a)=>`(1/${a+1})*x^${a+1}`,          dispFn:(k,a)=>_fCoef(k/(a+1), a===1?'x²':`x^${a+1}`) },
+  { id:'lnx',    test:(x,_)=>Math.log(x),   intFn:(_)=>`x*log(x)-x`,                   dispFn:(k,_)=>{ const t=_fCoef(k,'x·ln(x)'), t2=_fCoef(k,'x'); return t+' − '+t2; } },
+  { id:'atan_x', test:(x,_)=>Math.atan(x),  intFn:(_)=>`x*atan(x)-0.5*log(1+x^2)`,    dispFn:(k,_)=>_fCoef(k,'x·arctan(x) − ½·ln(1+x²)') },
+  { id:'asin_x', test:(x,_)=>Math.asin(x),  intFn:(_)=>`x*asin(x)+sqrt(1-x^2)`,       dispFn:(k,_)=>_fCoef(k,'x·arcsen(x) + √(1−x²)') },
+  { id:'const',  test:(x,_)=>1,             intFn:(_)=>`x`,                             dispFn:(k,_)=>_fCoef(k,'x') },
+];
+const _AVALS = [0.5,1,2,3,4,-1,-2];
+
+function _detectar(exprStr) {
+  const evalF = x => { try { return math.evaluate(exprStr, { x }); } catch { return NaN; } };
+  const xs = [0.6,1.1,1.7,2.4,3.1];
+  for (const sh of _SHAPES) {
+    const aList = ['lnx','atan_x','asin_x','const'].includes(sh.id) ? [1] : _AVALS;
+    for (const a of aList) {
+      if (sh.id === 'xn' && (a === 0 || a < 0)) continue;
+      const pts = sh.id === 'asin_x' ? [0.1,0.3,0.5,0.7,0.9] : xs;
+      try {
+        const ratios = pts.map(x => { const g = sh.test(x, a); return Math.abs(g) > 1e-9 ? evalF(x) / g : NaN; }).filter(isFinite);
+        if (ratios.length < 3) continue;
+        if (Math.max(...ratios) - Math.min(...ratios) < 1e-6 && Math.abs(ratios[0]) > 1e-12) return { k: ratios[0], sh, a };
+      } catch {}
+    }
+  }
+  return null;
+}
+
+function _integrar(exprStr) {
+  const e = exprStr.trim();
+  if (!e.includes('x')) {
+    try { const v = math.evaluate(e); if (isFinite(v) && !isNaN(v)) return { expr:`(${_fStr(v)})*x`, display:_fCoef(v,'x') }; } catch {}
+    return null;
+  }
+  if (e === '1') return { expr:'x', display:'x' };
+  const det = _detectar(e);
+  if (!det) return null;
+  return { expr:`(${_fStr(det.k)})*(${det.sh.intFn(det.a)})`, display:det.sh.dispFn(det.k,det.a) };
+}
+
+// ── Formato u·v ─────────────────────────────────────────────────────
+const _UV_SHAPES = [
+  { test:(x,a)=>x*Math.cos(a*x),     lbl:(a)=>a===1?'x·cos(x)':`x·cos(${a}x)` },
+  { test:(x,a)=>x*Math.sin(a*x),     lbl:(a)=>a===1?'x·sin(x)':`x·sin(${a}x)` },
+  { test:(x,a)=>x*Math.exp(a*x),     lbl:(a)=>a===1?'x·e^x':`x·e^(${a}x)` },
+  { test:(x,a)=>x*x*Math.cos(a*x),   lbl:(a)=>a===1?'x²·cos(x)':`x²·cos(${a}x)` },
+  { test:(x,a)=>x*x*Math.sin(a*x),   lbl:(a)=>a===1?'x²·sin(x)':`x²·sin(${a}x)` },
+  { test:(x,a)=>x*x*Math.exp(a*x),   lbl:(a)=>a===1?'x²·e^x':`x²·e^(${a}x)` },
+  { test:(x,a)=>x*x*x*Math.cos(a*x), lbl:(a)=>a===1?'x³·cos(x)':`x³·cos(${a}x)` },
+  { test:(x,a)=>x*x*x*Math.sin(a*x), lbl:(a)=>a===1?'x³·sin(x)':`x³·sin(${a}x)` },
+  { test:(x,a)=>x*x*x*Math.exp(a*x), lbl:(a)=>a===1?'x³·e^x':`x³·e^(${a}x)` },
+  { test:(x,a)=>Math.pow(x,a),        lbl:(a)=>a===1?'x':`x^${a}` },
+  { test:(x,_)=>x*Math.log(x),        lbl:(_)=>'x·ln(x)' },
+  { test:(x,_)=>x*x*Math.log(x),      lbl:(_)=>'x²·ln(x)' },
+  { test:(x,_)=>Math.atan(x),         lbl:(_)=>'arctan(x)' },
+  { test:(x,_)=>x*Math.atan(x),       lbl:(_)=>'x·arctan(x)' },
+  { test:(x,_)=>Math.log(x),          lbl:(_)=>'ln(x)' },
+];
+
+function _fmtUV(uStr, vExpr) {
+  const evalP = x => { try { return math.evaluate(`(${uStr})*(${vExpr})`, { x }); } catch { return NaN; } };
+  const xs = [0.7,1.1,1.8,2.5,3.3], aVals = [0.5,1,2,3];
+  for (const sh of _UV_SHAPES) {
+    const noA = ['arctan','ln(x)','x·ln','x²·ln','x·arctan'].some(k => sh.lbl(1).includes(k));
+    for (const a of noA ? [1] : aVals) {
+      try {
+        const ratios = xs.map(x => { const g = sh.test(x, a); return Math.abs(g) > 1e-9 ? evalP(x) / g : NaN; }).filter(isFinite);
+        if (ratios.length < 3) continue;
+        if (Math.max(...ratios) - Math.min(...ratios) < 1e-6 && Math.abs(ratios[0]) > 1e-12) return _fCoef(ratios[0], _fmt(sh.lbl(a)));
+      } catch {}
+    }
+  }
+  return _fmt(uStr) + '·(' + _fmt(vExpr) + ')';
+}
+
+function _combinar(uvD, intD) {
+  const t = intD.trim();
+  return (t.startsWith('−') || t.startsWith('-')) ? uvD + ' + ' + t.replace(/^[−\-]\s*/, '') : uvD + ' − ' + t;
+}
+
+// ── UI ──────────────────────────────────────────────────────────────
+function limpiar() {
+  document.getElementById('uInput').value = '';
+  document.getElementById('dvInput').value = '';
+  document.getElementById('salida').innerHTML = '';
+}
+
+function _fila(i, lbl, txt) {
+  return `
+    <div>
+      <strong>${i}.</strong>
+      <strong>${lbl}:</strong>
+      ${txt}
+    </div>
+  `;
+}
+
+function ejecutar() {
+  const uRaw  = _norm(document.getElementById('uInput').value.trim());
+  const dvRaw = _norm(document.getElementById('dvInput').value.trim());
+  const out   = document.getElementById('salida');
+
+  if (!uRaw || !dvRaw) { out.innerHTML = 'Ingresa u y dv.'; return; }
+
+  const duStr = _derivar(uRaw);
+  if (!duStr) { out.innerHTML = `No se pudo derivar u = ${_fmt(uRaw)}`; return; }
+
+  const vRes = _integrar(dvRaw);
+  if (!vRes) { out.innerHTML = `No se pudo integrar dv = ${_fmt(dvRaw)}. Soporta: sen/cos/tan(ax), e^(ax), x^n, ln(x), arctan(x)`; return; }
+
+  const vExpr   = vRes.expr;
+  const vDisp   = _fmt(vRes.display);
+  const uvDisp  = _fmtUV(uRaw, vExpr);
+  const uDisp   = _fmt(uRaw);
+  const duDisp  = _fmt(duStr);
+  const dvDisp  = _fmt(dvRaw);
+
+  let simpInt = `(${vExpr})*(${duStr})`;
+  try { simpInt = math.simplify(simpInt).toString(); } catch {}
+  const intDisp = _fmt(simpInt);
+
+  let html = '';
+  let idx = 0;
+
+  html += _fila(++idx, 'Asignación', `u = ${uDisp} &nbsp;|&nbsp; dv = ${dvDisp} dx`);
+  html += _fila(++idx, 'du y v', `du = ${duDisp} dx &nbsp;|&nbsp; v = ${vDisp}`);
+  html += _fila(++idx, 'Fórmula', `(${uDisp})·(${vDisp}) − ∫ (${vDisp})(${duDisp}) dx = ${uvDisp} − ∫ ${intDisp} dx`);
+
+  const intRest = _integrar(simpInt);
+
+  if (intRest) {
+    const intRD = _fmt(intRest.display);
+    const final = _combinar(uvDisp, intRD);
+
+    html += _fila(++idx, '∫ v du', `∫ ${intDisp} dx = ${intRD}`);
+    html += _fila(++idx, 'Resultado', `${final} + C`);
+
+    let verHTML = '';
+    try {
+      const resExpr = `(${uRaw})*(${vExpr})-(${intRest.expr})`;
+      const dRes = math.simplify(math.derivative(math.parse(resExpr), 'x')).toString();
+      let ok = true;
+      for (const x of [0.5,1.2,2.1,3.0]) {
+        const orig = math.evaluate(`(${uRaw})*(${dvRaw})`, { x });
+        const der  = math.evaluate(dRes, { x });
+        if (Math.abs(orig - der) > 0.01 * Math.max(1, Math.abs(orig))) { ok = false; break; }
+      }
+      verHTML = ok ? '✓ Verificado numéricamente' : '⚠ Verificar manualmente — puede requerir más pasos.';
+    } catch {}
+
+    if (verHTML) html += _fila(++idx, 'Verificación', verHTML);
+
+    html += `
+      <hr>
+      <h3>Resultado final</h3>
+      <p>∫ ${uDisp} · ${dvDisp} dx = ${final} + C</p>
+    `;
+
+    _log.unshift([`${uDisp}·${dvDisp}`, `${final} + C`]);
+    _renderLog();
+
+  } else {
+    const parcial = `${uvDisp} − ∫ ${intDisp} dx`;
+    html += _fila(++idx, 'Parcial', `La integral restante requiere más pasos. ${parcial} + C`);
+
+    html += `
+      <hr>
+      <h3>Resultado final</h3>
+      <p>∫ ${uDisp} · ${dvDisp} dx = ${parcial} + C</p>
+    `;
+
+    _log.unshift([`${uDisp}·${dvDisp}`, `${parcial} + C`]);
+    _renderLog();
+  }
+
+  out.innerHTML = html;
+}
+
+document.addEventListener('keydown', e => { if (e.key === 'Enter') ejecutar(); });
+</script>
+
+</body>
+</html>
